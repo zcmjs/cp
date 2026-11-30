@@ -1,26 +1,167 @@
-1. Średni czas trwania (Average Duration)
+import { check, sleep } from "k6";
+import {
+    Writer,
+    Reader,
+    Connection,
+    SchemaRegistry,
+    SCHEMA_TYPE_STRING,
+} from "k6/x/kafka";
 
-Aby uzyskać średnią, musisz obliczyć przyrost (rate) sumy czasów i podzielić go przez przyrost liczby zdarzeń w określonym oknie czasowym.
-Fragment kodu
+const brokers = ["localhost:9092"];
+const writeTopic = "write-test";
+const readTopic = "read-test";
 
-rate(twoj_timer_seconds_sum[5m]) / rate(twoj_timer_seconds_count[5m])
+const writer = new Writer({ brokers, topic: writeTopic, autoCreateTopic: true });
+const reader = new Reader({
+    brokers,
+    topic: readTopic,
+    groupId: `k6-reader-${__VU}`,
+});
 
-Dlaczego 5 minut, a nie 30?
-Proponowałeś okno 30-minutowe ([30m]). W architekturze mikrousług takie okno jest zazwyczaj zbyt szerokie. Mocno "wygładzi" ono wykres, ukrywając krótkotrwałe (np. 1-2 minutowe) anomalie, zatory w pulach wątków lub problemy z siecią. Interwał [5m] (lub nawet [1m]) daje znacznie lepszą widoczność rzeczywistych wahań wydajnościowych.
-2. Maksymalny czas (Max)
+const connection = new Connection({
+    address: brokers[0],
+});
 
-Micrometer ma specyficzne podejście do metryki max. W przeciwieństwie do sum i count, max jest tzw. wskaźnikiem okienkowym (time-window rolling max). Oznacza to, że pokazuje najwyższą wartość odnotowaną w ostatnim, krótkim przedziale czasu (domyślnie opada do zera, jeśli ruch ustaje).
-Fragment kodu
+const schemaRegistry = new SchemaRegistry();
 
-max by (instance) (twoj_timer_seconds_max)
+export const options = {
+    vus: 1,
+    iterations: 1,
+};
 
-Używamy max by (instance), aby zobaczyć maksymalny czas per instancja aplikacji na wypadek, gdybyś miał ich uruchomionych kilka za load balancerem.
-3. Przepustowość (Throughput / RPS)
+export default function () {
+    writer.produce({
+        messages: [{ key: "key", value: fillJson(123, "USA") }],
+    });
 
-Mając do dyspozycji parametr count, warto od razu rzucić na wykres liczbę zapytań na sekundę. To często kluczowy kontekst przy analizowaniu skoków opóźnień.
-Fragment kodu
+    const messages = reader.consume({ limit: 10 });
+    console.log(messages);
+}
 
-rate(twoj_timer_seconds_count[5m])
+export function teardown() {
+    writer.close();
+    reader.close();
+    connection.close();
+}
 
-    Krok dalej: Percentyle (p95, p99)
-    Mierzenie średniej (sum / count) oraz max to dobry punkt wyjścia, ale w systemach rozproszonych o dużej współbieżności bywa zwodnicze. Średnia ukrywa ekstrema, a max jest podatny na jednorazowe anomalie (np. przerwa na Garbage Collection). Złotym standardem w branży jest mierzenie percentyli, takich jak p95 czy p99, wykorzystując funkcję histogram_quantile.
+function fillJson(id, countryName) {
+    const buildTemplate = (userId, country) => `{
+    "id": ${userId},
+    "name": "Alex Rivera",
+    "active": true,
+    "score": null,
+    "roles": ["editor", "reviewer"],
+    "profile": {
+      "email": "alex@example.com",
+      "country": {
+        "id": 123,
+        "name": "${country}"
+      }
+    }
+  }`;
+
+    return buildTemplate(id, countryName);
+}
+
+
+
+// import { check, sleep } from "k6";
+// import {
+//     Writer,
+//     Reader,
+//     Connection,
+//     SchemaRegistry,
+//     SCHEMA_TYPE_STRING,
+// } from "k6/x/kafka";
+//
+// const brokers = ["localhost:9092"];
+// const writeTopic = "write-test";
+// const readTopic = "read-test";
+//
+// const writer = new Writer({
+//     brokers,
+//     topic: writeTopic,
+// });
+//
+// const reader = new Reader({
+//     brokers,
+//     topic: readTopic,
+//     groupId: `k6-reader-${__VU}`,
+// });
+//
+// const connection = new Connection({
+//     address: brokers[0],
+// });
+//
+// const schemaRegistry = new SchemaRegistry();
+//
+// export const options = {
+//     vus: 1,
+//     iterations: 1,
+// };
+//
+// export default function () {
+//     const correlationId = `${__VU}-${__ITER}-${Date.now()}`;
+//
+//     const payload = {
+//         id: correlationId,
+//         action: "ping",
+//         timestamp: new Date().toISOString(),
+//     };
+//
+//     // 1. Zapis JSON-a do topica write-test
+//     writer.produce({
+//         messages: [
+//             {
+//                 key: schemaRegistry.serialize({
+//                     data: correlationId,
+//                     schemaType: SCHEMA_TYPE_STRING,
+//                 }),
+//                 value: schemaRegistry.serialize({
+//                     data: JSON.stringify(payload),
+//                     schemaType: SCHEMA_TYPE_STRING,
+//                 }),
+//                 headers: {
+//                     "x-correlation-id": correlationId,
+//                 },
+//             },
+//         ],
+//     });
+//
+//     // 2. Odczyt z topica read-test (z prostym oczekiwaniem na pasującą wiadomość)
+//     let received = null;
+//     const deadline = Date.now() + 5000; // max 5s oczekiwania
+//
+//     while (Date.now() < deadline && !received) {
+//         const messages = reader.consume({
+//             limit: 10,
+//             maxWait: 500,
+//         });
+//
+//         for (const msg of messages) {
+//             const rawValue = schemaRegistry.deserialize({
+//                 data: msg.value,
+//                 schemaType: SCHEMA_TYPE_STRING,
+//             });
+//
+//             try {
+//                 const parsed = JSON.parse(rawValue);
+//                 if (parsed.id === correlationId) {
+//                     received = parsed;
+//                     break;
+//                 }
+//             } catch (_) {
+//                 // ignoruj wiadomości niebędące poprawnym JSON-em
+//             }
+//         }
+//
+//         if (!received) {
+//             sleep(0.1);
+//         }
+//     }
+//
+//     check(received, {
+//         "odczytano wiadomość z read-test": (msg) => msg !== null,
+//         "zgadza się id korelacji": (msg) => msg && msg.id === correlationId,
+//     });
+// }
