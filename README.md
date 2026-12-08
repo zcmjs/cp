@@ -1,8 +1,27 @@
-ThinkPad-T490:~$ k6 version
+<plugin>
+  <groupId>org.codehaus.mojo</groupId>
+  <artifactId>properties-maven-plugin</artifactId>
+  <version>1.2.1</version>
+  <executions>
+    <execution>
+      <phase>initialize</phase>
+      <goals>
+        <goal>read-project-properties</goal>
+      </goals>
+      <configuration>
+        <files>
+          <file>src/main/resources/application.properties</file>
+        </files>
+      </configuration>
+    </execution>
+  </executions>
+</plugin>
 
-k6 v2.4.0 (commit/dd9395906d, go1.26.11, linux/amd64)
 
-ThinkPad-T490:~$ xk6-kafka version \n
-xk6-kafka v2.2.0 (go1.26.1, linux/amd64)\n
-Extensions\n
-  github.com/mostafa/xk6-kafka/v2 (devel), k6/x/kafka [js]
+<configuration>
+  <url>${spring.datasource.url}</url>
+  <username>${spring.datasource.username}</username>
+  <password>${spring.datasource.password}</password>
+  <driver>org.postgresql.Driver</driver>
+  <changeLogFile>src/main/resources/liquibase/changelog.xml</changeLogFile>
+</configuration>
