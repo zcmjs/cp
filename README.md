@@ -1,23 +1,43 @@
 <plugin>
-  <groupId>org.codehaus.mojo</groupId>
-  <artifactId>properties-maven-plugin</artifactId>
-  <version>1.2.1</version>
+  <groupId>io.fabric8</groupId>
+  <artifactId>docker-maven-plugin</artifactId>
+  <version>0.45.0</version>
+  <configuration>
+    <images>
+      <image>
+        <name>postgres:16</name>
+        <alias>db-test</alias>
+        <run>
+          <ports>
+            <port>5432:5432</port>
+          </ports>
+          <wait>
+            <tcp>
+              <port>5432</port>
+            </tcp>
+            <time>10000</time>
+          </wait>
+        </run>
+      </image>
+    </images>
+  </configuration>
   <executions>
     <execution>
-      <phase>initialize</phase>
+      <id>start-containers</id>
+      <phase>pre-integration-test</phase>
       <goals>
-        <goal>read-project-properties</goal>
+        <goal>start</goal>
       </goals>
-      <configuration>
-        <files>
-          <file>src/main/resources/application.properties</file>
-        </files>
-      </configuration>
+    </execution>
+    <execution>
+      <id>stop-containers</id>
+      <phase>post-integration-test</phase>
+      <goals>
+        <goal>stop</goal>
+      </goals>
     </execution>
   </executions>
 </plugin>
-
-
 <configuration>
   <url>${spring.datasource.url}</url>
   <username>${spring.datasource.username}</username>
